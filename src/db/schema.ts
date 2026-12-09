@@ -116,3 +116,13 @@ export const paymentEvents = sqliteTable('payment_events', {
 }, (t) => [
   index('idx_payment_events_order').on(t.orderId),
 ]);
+
+// Hanya mencatat kegagalan PIN; pengenal IP berupa HMAC, bukan IP mentah.
+export const kitchenPinAttempts = sqliteTable('kitchen_pin_attempts', {
+  id: text('id').primaryKey(),
+  ipHash: text('ip_hash').notNull(),
+  attemptedAt: integer('attempted_at', { mode: 'timestamp_ms' }).notNull(),
+}, (t) => [
+  index('idx_kitchen_pin_ip_time').on(t.ipHash, t.attemptedAt),
+  index('idx_kitchen_pin_attempted_at').on(t.attemptedAt),
+]);
