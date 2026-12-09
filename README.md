@@ -4,15 +4,23 @@ Web app pemesanan meja mandiri untuk kafe Jepang kasual. Fondasi proyek mengikut
 
 ## Status
 
-**M1 — skema & seed.** Yang sudah ada:
+**M2 — menu pelanggan.** Yang sudah ada:
 
 - React + Vite + TypeScript dengan Cloudflare Vite plugin
 - Hono sebagai API di Worker yang sama
-- Tailwind CSS v4
+- Tailwind CSS v4 dengan token warna dan tipografi Bagian 5.3
 - Skema Drizzle lengkap sesuai PRD Bagian 6.2 (6 tabel)
 - Migrasi SQL di `migrations/`
 - Seed idempotent: 6 meja, 4 kategori, 16 menu
 - `GET /api/health` → `{ "ok": true }`
+- `GET /api/config`, `GET /api/menu?t=`, `GET /api/menu/availability?t=`
+- Halaman menu pelanggan `/menu?t=...`:
+  - header sticky + badge meja
+  - tab kategori sticky dengan scroll-spy dan smooth-scroll
+  - kartu menu, placeholder inisial, label "Habis"
+  - skeleton saat memuat
+  - empty state token tidak valid + tombol demo
+  - refetch ketersediaan setiap 15 detik (berhenti saat tab tersembunyi)
 
 ## Prasyarat
 
@@ -29,17 +37,34 @@ npm run dev
 
 Buka URL yang ditampilkan Vite (biasanya `http://localhost:5173`). Halaman React dan API berjalan bersamaan lewat Cloudflare Vite plugin.
 
+Buka halaman menu demo:
+
+```text
+http://localhost:5173/menu?t=04-q3w5k8m2
+```
+
 Cek API:
 
 ```bash
 curl http://localhost:5173/api/health
+curl http://localhost:5173/api/config
+curl "http://localhost:5173/api/menu?t=04-q3w5k8m2"
+curl "http://localhost:5173/api/menu/availability?t=04-q3w5k8m2"
 ```
 
-Hasil yang diharapkan:
+Hasil `/api/health` yang diharapkan:
 
 ```json
 {"ok":true}
 ```
+
+Hasil `/api/config` yang diharapkan:
+
+```json
+{"demoMode":true,"paymentProvider":"mock","paymentTtlSeconds":900,"pb1Percent":10}
+```
+
+Token kosong atau tidak dikenal akan menghasilkan `404` dengan kode `TABLE_INVALID`.
 
 ## Variabel rahasia lokal
 
