@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
   MAX_CART_LINES,
@@ -8,6 +8,8 @@ import {
 import type { ResolvedModifier } from "../../shared/pricing";
 import type { MenuItem, MenuResponse } from "../lib/api";
 import { fetchMenuAvailability } from "../lib/api";
+import { pollingFailures, scheduledQuery, usePageVisible } from "../lib/polling";
+import { ActiveOrderBanner } from "./ActiveOrderBanner";
 import { CartDrawer } from "../components/CartDrawer";
 import { CategoryTabs } from "../components/CategoryTabs";
 import { FloatingCartBar } from "../components/FloatingCartBar";
@@ -67,13 +69,21 @@ function MenuContent({ menu }: MenuReadyProps) {
     return () => window.clearTimeout(timeout);
   }, [cartMessage]);
 
-  const availabilityQuery = useQuery({
-    queryKey: ["menu-availability", menu.table.qrToken],
-    queryFn: () => fetchMenuAvailability(menu.table.qrToken),
-    refetchInterval: MENU_AVAILABILITY_POLL_MS,
-    refetchIntervalInBackground: false,
-    retry: 1,
-  });
+  const visible = usePageVisible();
+  const client = useQueryClient();
+  const availabilityKey = ["menu-availability", menu.table.qrToken];
+  const availabilityQuery = useQuery(scheduledQuery({
+    key: availabilityKey,
+    request: (signal) => fetchMenuAvailability(menu.table.qrToken, signal),
+    interval: MENU_AVAILABILITY_POLL_MS,
+    visible,
+    refetchOnReconnect: true,
+  }));
+
+  async function checkAvailability() {
+    const { data } = await availabilityQuery.refetch({ cancelRefetch: false, throwOnError: true });
+    return data?.items.filter(({ isAvailable }) => !isAvailable).map(({ id }) => id) ?? [];
+  }
 
   const items = useMemo(() => {
     const availability = new Map(
@@ -124,8 +134,7 @@ function MenuContent({ menu }: MenuReadyProps) {
     STICKY_OFFSET,
   );
 
-  const disconnected =
-    availabilityQuery.isError || availabilityQuery.isRefetchError;
+  const disconnected = availabilityQuery.isError && pollingFailures(client, availabilityKey) >= 2;
 
   function handleSelect(item: MenuItem, categorySlug: string) {
     if (!item.isAvailable) return;
@@ -219,7 +228,7 @@ function MenuContent({ menu }: MenuReadyProps) {
 
   function handleOpenCart() {
     setCartOpen(true);
-    void availabilityQuery.refetch();
+    void availabilityQuery.refetch({ cancelRefetch: false });
   }
 
   return (
@@ -232,14 +241,7 @@ function MenuContent({ menu }: MenuReadyProps) {
       </MenuHeader>
 
       <main className="mx-auto max-w-[480px] px-4 pt-4 pb-32">
-        {disconnected ? (
-          <p
-            role="status"
-            className="mb-3 rounded-xl border border-amber-warning/30 bg-[#FBF3E3] px-3 py-2 text-center text-xs font-medium text-[#7A5518]"
-          >
-            Koneksi terputus, mencoba lagi…
-          </p>
-        ) : null}
+        <ActiveOrderBanner qrToken={menu.table.qrToken} menuDisconnected={disconnected} />
 
         {groups.map((group) => (
           <section
@@ -274,6 +276,8 @@ function MenuContent({ menu }: MenuReadyProps) {
       <FloatingCartBar onOpen={handleOpenCart} />
 
       <CartDrawer
+        qrToken={menu.table.qrToken}
+        checkAvailability={checkAvailability}
         open={cartOpen}
         onClose={() => setCartOpen(false)}
         unavailableItemIds={unavailableItemIds}
@@ -295,7 +299,7 @@ function MenuContent({ menu }: MenuReadyProps) {
 
 function MenuReady({ menu }: MenuReadyProps) {
   return (
-    <CartProvider qrToken={menu.table.qrToken}>
+    <CartProvider key={menu.table.qrToken} qrToken={menu.table.qrToken}>
       <MenuContent menu={menu} />
     </CartProvider>
   );

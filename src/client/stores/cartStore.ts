@@ -58,6 +58,11 @@ function clampQuantity(quantity: number): number {
   return Math.min(MAX_LINE_QUANTITY, Math.max(1, Math.trunc(quantity)));
 }
 
+// Revisi tetap berbeda meski dua edit terjadi pada milidetik yang sama.
+function nextCartRevision(previous: number | null) {
+  return Math.max(Date.now(), previous === null ? 0 : previous + 1);
+}
+
 function normalizeNotes(notes: string): string {
   return notes.slice(0, MAX_NOTES_LENGTH);
 }
@@ -66,6 +71,10 @@ function normalizeNotes(notes: string): string {
  * Store keranjang per meja. Nama key mengikuti PRD 5.5:
  * `koku:cart:<qrToken>`.
  */
+export function cartStorageKey(qrToken: string) {
+  return `koku:cart:${qrToken}`;
+}
+
 export function createCartStore(qrToken: string) {
   return createStore<CartState>()(
     persist(
@@ -81,7 +90,7 @@ export function createCartStore(qrToken: string) {
           );
           const currentLines = get().lines;
           const existing = currentLines.find((line) => line.id === lineId);
-          const now = Date.now();
+          const now = nextCartRevision(get().updatedAt);
 
           if (existing) {
             const nextQuantity = clampQuantity(existing.quantity + quantity);
@@ -125,7 +134,7 @@ export function createCartStore(qrToken: string) {
         },
 
         setQuantity: (lineId, quantity) => {
-          const now = Date.now();
+          const now = nextCartRevision(get().updatedAt);
 
           set((state) => ({
             lines: state.lines.map((line) =>
@@ -142,7 +151,7 @@ export function createCartStore(qrToken: string) {
         },
 
         removeLine: (lineId) => {
-          const now = Date.now();
+          const now = nextCartRevision(get().updatedAt);
 
           set((state) => ({
             lines: state.lines.filter((line) => line.id !== lineId),
@@ -151,7 +160,7 @@ export function createCartStore(qrToken: string) {
         },
 
         setNotes: (lineId, notes) => {
-          const now = Date.now();
+          const now = nextCartRevision(get().updatedAt);
 
           set((state) => ({
             lines: state.lines.map((line) =>
@@ -166,8 +175,17 @@ export function createCartStore(qrToken: string) {
         clearCart: () => set({ lines: [], updatedAt: null }),
       }),
       {
-        name: `koku:cart:${qrToken}`,
+        name: cartStorageKey(qrToken),
         storage: createJSONStorage(() => localStorage),
+        partialize: ({ lines, updatedAt }) => ({ lines, updatedAt }),
+        merge: (saved, current) => {
+          const data = saved as Partial<Pick<CartState, "lines" | "updatedAt">> | undefined;
+          return {
+            ...current,
+            lines: Array.isArray(data?.lines) ? data.lines : [],
+            updatedAt: typeof data?.updatedAt === "number" ? data.updatedAt : null,
+          };
+        },
       },
     ),
   );

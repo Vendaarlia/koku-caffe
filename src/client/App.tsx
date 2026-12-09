@@ -1,6 +1,8 @@
 import { Link, Route, Routes } from "react-router";
+import KitchenPage from "./pages/KitchenPage";
 import LandingPage from "./pages/LandingPage";
 import MenuPage from "./pages/MenuPage";
+import OrderPage from "./pages/OrderPage";
 
 function NotFoundPage() {
   return (
@@ -29,6 +31,9 @@ export default function App() {
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/menu" element={<MenuPage />} />
+      <Route path="/kitchen" element={<KitchenPage />} />
+      <Route path="/order/:id/pay" element={<OrderPage view="payment" />} />
+      <Route path="/order/:id" element={<OrderPage view="tracker" />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );

@@ -1,9 +1,8 @@
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
-import type { StoreApi } from "zustand";
-import type { CartState } from "./cartStore";
+import type { CartState, CartStore } from "./cartStore";
 
-export const CartStoreContext = createContext<StoreApi<CartState> | null>(
+export const CartStoreContext = createContext<CartStore | null>(
   null,
 );
 
@@ -17,7 +16,7 @@ export function useCart<T>(selector: (state: CartState) => T): T {
   return useStore(store, selector);
 }
 
-export function useCartApi(): StoreApi<CartState> {
+export function useCartApi(): CartStore {
   const store = useContext(CartStoreContext);
 
   if (!store) {

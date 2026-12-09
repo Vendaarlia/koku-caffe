@@ -34,16 +34,6 @@ export function isValidCustomerName(name: string): boolean {
   return (
     trimmed.length >= 1 &&
     trimmed.length <= MAX_CUSTOMER_NAME_LENGTH &&
-    !hasControlCharacter(trimmed)
+    !/\p{Cc}/u.test(name)
   );
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-
-    if (codePoint <= 0x1f || codePoint === 0x7f) return true;
-  }
-
-  return false;
 }

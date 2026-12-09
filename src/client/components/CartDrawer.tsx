@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import {
   MAX_CUSTOMER_NAME_LENGTH,
   MAX_LINE_QUANTITY,
@@ -12,7 +13,10 @@ import {
   readCustomerName,
   writeCustomerName,
 } from "../lib/customerName";
-import { useCart } from "../stores/cartContext";
+import { ApiError, createOrder } from "../lib/api";
+import { orderPath } from "../lib/orderQueries";
+import { rememberOrder } from "../stores/activeOrdersStore";
+import { useCart, useCartApi } from "../stores/cartContext";
 import type { CartLine } from "../stores/cartStore";
 import { BottomSheet } from "./BottomSheet";
 
@@ -28,6 +32,8 @@ type CartDrawerProps = {
   open: boolean;
   onClose: () => void;
   unavailableItemIds: ReadonlySet<string>;
+  qrToken: string;
+  checkAvailability: () => Promise<string[]>;
 };
 
 function TrashIcon() {
@@ -51,7 +57,11 @@ export function CartDrawer({
   open,
   onClose,
   unavailableItemIds,
+  qrToken,
+  checkAvailability,
 }: CartDrawerProps) {
+  const navigate = useNavigate();
+  const cart = useCartApi();
   const lines = useCart((state) => state.lines);
   const setQuantity = useCart((state) => state.setQuantity);
   const removeLine = useCart((state) => state.removeLine);
@@ -64,6 +74,24 @@ export function CartDrawer({
   const [editingNotesId, setEditingNotesId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
+  const [checkoutUnavailable, setCheckoutUnavailable] = useState<ReadonlySet<string>>(new Set());
+  const [submitting, setSubmitting] = useState(false);
+  const checkoutLock = useRef(false);
+
+  function isUnavailable(id: string) {
+    return unavailableItemIds.has(id) || checkoutUnavailable.has(id);
+  }
+
+  function removeCartLine(line: CartLine) {
+    removeLine(line.id);
+    if (!cart.getState().lines.some(({ menuItemId }) => menuItemId === line.menuItemId)) {
+      setCheckoutUnavailable((previous) => {
+        const next = new Set(previous);
+        next.delete(line.menuItemId);
+        return next;
+      });
+    }
+  }
 
   const totals = useMemo(
     () =>
@@ -78,15 +106,13 @@ export function CartDrawer({
     [lines],
   );
 
-  const unavailableLineCount = lines.filter((line) =>
-    unavailableItemIds.has(line.menuItemId),
-  ).length;
+  const unavailableLineCount = lines.filter((line) => isUnavailable(line.menuItemId)).length;
   const nameValid = isValidCustomerName(customerName);
   const showNameError = nameTouched && !nameValid;
-  const canPay =
-    lines.length > 0 && nameValid && unavailableLineCount === 0;
+  const canPay = !submitting && lines.length > 0 && nameValid && unavailableLineCount === 0;
 
   function handleClose() {
+    if (checkoutLock.current) return;
     setCheckoutNotice(null);
     setConfirmRemoveId(null);
     onClose();
@@ -113,12 +139,48 @@ export function CartDrawer({
     setQuantity(line.id, line.quantity - 1);
   }
 
-  function handleCheckout() {
-    if (!canPay) return;
-
-    setCheckoutNotice(
-      "Pembuatan pesanan akan dihubungkan ke API pada milestone berikutnya. Keranjang dan nama Anda sudah tersimpan.",
-    );
+  async function handleCheckout() {
+    if (!canPay || checkoutLock.current) return;
+    checkoutLock.current = true;
+    setSubmitting(true);
+    setCheckoutNotice(null);
+    const checkout = cart.getState();
+    try {
+      const unavailable = new Set(await checkAvailability());
+      const blocked = checkout.lines.filter(({ menuItemId }) => unavailable.has(menuItemId));
+      if (blocked.length > 0) {
+        setCheckoutUnavailable(new Set(blocked.map(({ menuItemId }) => menuItemId)));
+        return;
+      }
+      const { order } = await createOrder({
+        qrToken,
+        customerName: customerName.trim(),
+        paymentMethod,
+        items: checkout.lines.map(({ menuItemId, quantity, modifiers, notes }) => ({
+          menuItemId, quantity,
+          selectedModifiers: modifiers.map(({ groupId, optionId }) => ({ groupId, optionId })),
+          notes: notes || undefined,
+        })),
+      });
+      rememberOrder({ orderId: order.id, qrToken, createdAt: order.createdAt }, checkout.updatedAt);
+      navigate(orderPath(order.id, true));
+    } catch (error) {
+      const ids = error instanceof ApiError && error.status === 409 && error.code === "ITEM_UNAVAILABLE"
+        ? error.details?.unavailableItemIds : null;
+      const blocked = Array.isArray(ids)
+        ? cart.getState().lines.filter(({ menuItemId }) => ids.includes(menuItemId)).map(({ menuItemId }) => menuItemId)
+        : [];
+      if (blocked.length > 0) {
+        setCheckoutUnavailable(new Set(blocked));
+        // Segarkan label menu, tetapi baris yang ditolak checkout tetap terkunci sampai dihapus.
+        void checkAvailability().catch(() => {});
+      } else {
+        setCheckoutNotice(error instanceof ApiError ? error.message : "Koneksi bermasalah. Silakan coba lagi.");
+      }
+    } finally {
+      checkoutLock.current = false;
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -165,7 +227,7 @@ export function CartDrawer({
 
           {checkoutNotice ? (
             <p
-              role="status"
+              role="alert"
               className="mt-2 rounded-xl border border-amber-warning/30 bg-[#FBF3E3] px-3 py-2 text-xs font-medium text-[#7A5518]"
             >
               {checkoutNotice}
@@ -175,18 +237,20 @@ export function CartDrawer({
           <button
             type="button"
             disabled={!canPay}
-            onClick={handleCheckout}
+            aria-busy={submitting}
+            onClick={() => void handleCheckout()}
             className={`mt-2 inline-flex min-h-12 w-full items-center justify-center rounded-full px-5 text-sm font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none ${
               canPay
                 ? "bg-vermilion text-white hover:bg-[#bf2f18]"
                 : "cursor-not-allowed bg-warm-border text-muted"
             }`}
           >
-            Bayar • {formatRupiah(totals.grandTotal)}
+            {submitting ? "Membuat pesanan…" : `Bayar • ${formatRupiah(totals.grandTotal)}`}
           </button>
         </div>
       }
     >
+      <fieldset disabled={submitting} className="min-w-0">
       {lines.length === 0 ? (
         <div className="flex flex-col items-center py-10 text-center">
           <span className="flex size-14 items-center justify-center rounded-2xl bg-washi text-2xl">
@@ -209,7 +273,7 @@ export function CartDrawer({
       ) : (
         <ul className="space-y-3">
           {lines.map((line) => {
-            const unavailable = unavailableItemIds.has(line.menuItemId);
+            const unavailable = isUnavailable(line.menuItemId);
             const isEditingNotes = editingNotesId === line.id;
             const modifierSummary = line.modifiers
               .map((modifier) => modifier.optionLabel)
@@ -260,7 +324,7 @@ export function CartDrawer({
                     <button
                       type="button"
                       onClick={() => {
-                        removeLine(line.id);
+                        removeCartLine(line);
                         if (editingNotesId === line.id) {
                           setEditingNotesId(null);
                         }
@@ -322,7 +386,7 @@ export function CartDrawer({
                       <button
                         type="button"
                         onClick={() => {
-                          removeLine(line.id);
+                          removeCartLine(line);
                           setConfirmRemoveId(null);
                           if (editingNotesId === line.id) {
                             setEditingNotesId(null);
@@ -460,6 +524,7 @@ export function CartDrawer({
           </fieldset>
         </>
       ) : null}
+      </fieldset>
     </BottomSheet>
   );
 }

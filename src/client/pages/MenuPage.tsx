@@ -104,7 +104,8 @@ export default function MenuPage() {
     );
   }
 
-  if (menuQuery.isError || !menuQuery.data) {
+  // Gagal mengambil versi baru bukan alasan menutup menu dan keranjang yang sudah dimuat.
+  if (!menuQuery.data) {
     return (
       <StateShell>
         <span className="flex size-16 items-center justify-center rounded-2xl bg-[#FBE9E4] text-2xl font-bold text-crimson">

@@ -8,6 +8,16 @@ export function formatRupiah(value: number): string {
   return rupiahFormatter.format(value);
 }
 
+export const paymentMethodLabel = { QRIS: "QRIS", GOPAY: "GoPay", SHOPEEPAY: "ShopeePay" } as const;
+
+const jakartaFormatter = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "Asia/Jakarta", dateStyle: "medium", timeStyle: "short",
+});
+
+export function formatWib(timestamp: string) {
+  return `${jakartaFormatter.format(new Date(timestamp))} WIB`;
+}
+
 export function getInitials(name: string): string {
   const words = name
     .split(/\s+/)
