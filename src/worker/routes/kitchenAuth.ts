@@ -17,8 +17,8 @@ function insecureConfig(c: Context<AppEnv>) {
   return apiError(c, 500, "CONFIG_INSECURE", "Konfigurasi login dapur belum aman.");
 }
 
-async function startSession(c: Context<AppEnv>, key: CryptoKey) {
-  setCookie(c, STAFF_COOKIE, await signStaffSession(key), { ...STAFF_COOKIE_OPTIONS, maxAge: STAFF_SESSION_SECONDS });
+async function startSession(c: Context<AppEnv>, key: CryptoKey, demo: boolean) {
+  setCookie(c, STAFF_COOKIE, await signStaffSession(key, demo), { ...STAFF_COOKIE_OPTIONS, maxAge: STAFF_SESSION_SECONDS });
   return c.body(null, 204);
 }
 
@@ -48,7 +48,7 @@ export function kitchenRoute(demoMode: boolean) {
         return apiError(c, 429, "TOO_MANY_ATTEMPTS", "Terlalu banyak percobaan PIN. Coba lagi sebentar.");
       }
       if (!valid) return apiError(c, 401, "INVALID_PIN", "PIN salah.");
-      return await startSession(c, key);
+      return await startSession(c, key, demoMode);
     } catch (error) {
       console.error({ event: "staff_login_failed", errorName: error instanceof Error ? error.name : "UnknownError" });
       return apiError(c, 500, "INTERNAL_ERROR", "Login dapur belum bisa diproses. Silakan coba lagi.");
@@ -59,7 +59,7 @@ export function kitchenRoute(demoMode: boolean) {
     route.post("/auth/demo", async (c) => {
       const key = await importStaffKey(c.env.SESSION_SECRET);
       if (!key) return insecureConfig(c);
-      return startSession(c, key);
+      return startSession(c, key, true);
     });
   }
 

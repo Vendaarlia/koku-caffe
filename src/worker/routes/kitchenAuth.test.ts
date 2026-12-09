@@ -95,7 +95,7 @@ describe("Kitchen auth (D1 lokal)", () => {
     vi.useFakeTimers({ toFake: ["Date"], now });
     const cookie = await staffCookie(await login("1234"));
     const [payload, tag] = cookie.replace(/^kc_staff=/, "").split(".");
-    expect(JSON.parse(Buffer.from(payload, "base64url").toString())).toEqual({ role: "staff", exp: now / 1000 + 43_200 });
+    expect(JSON.parse(Buffer.from(payload, "base64url").toString())).toEqual({ role: "staff", exp: now / 1000 + 43_200, demo: true });
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(testSecret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
     expect(await crypto.subtle.verify("HMAC", key, Buffer.from(tag, "base64url"), new TextEncoder().encode(payload))).toBe(true);
 
@@ -103,6 +103,7 @@ describe("Kitchen auth (D1 lokal)", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toEqual({ authenticated: true });
+    await assertError(await request("/session", { headers: { Cookie: cookie } }, { demo: "false" }), 401, "UNAUTHORIZED");
     expect(await attempts()).toEqual([]);
   });
 
@@ -148,9 +149,15 @@ describe("Kitchen auth (D1 lokal)", () => {
     await assertError(await session("kc_staff="), 401, "UNAUTHORIZED");
   });
 
-  it("demo menerbitkan sesi tanpa PIN, dan rutenya 404 saat demo mati", async () => {
+  it("menerima sesi tanpa PIN hanya selama demo menyala, dan rutenya 404 saat demo mati", async () => {
     const cookie = await staffCookie(await request("/auth/demo", { method: "POST" }));
+    const [payload] = cookie.replace(/^kc_staff=/, "").split(".");
+    expect(JSON.parse(Buffer.from(payload, "base64url").toString())).toHaveProperty("demo", true);
     expect((await session(cookie)).status).toBe(200);
+
+    for (const demo of ["false", "TRUE"]) {
+      await assertError(await request("/session", { headers: { Cookie: cookie } }, { demo }), 401, "UNAUTHORIZED");
+    }
     await assertError(await request("/auth/demo", { method: "POST" }, { demo: "false" }), 404, "NOT_FOUND");
     expect(await attempts()).toEqual([]);
   });

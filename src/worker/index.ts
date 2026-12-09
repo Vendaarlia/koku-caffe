@@ -8,7 +8,7 @@ import { demoOrdersRoute, ordersRoute } from "./routes/orders";
 import { webhooksRoute } from "./routes/webhooks";
 import { runMaintenanceCron } from "./services/maintenance";
 
-function createApp(demoMode: boolean) {
+function createApp(demoMode: boolean, midtrans: boolean) {
   const app = new Hono().basePath("/api");
 
   app.use("*", async (c, next) => {
@@ -21,23 +21,27 @@ function createApp(demoMode: boolean) {
   app.route("/menu", menuRoute);
   app.route("/orders", ordersRoute);
   if (demoMode) app.route("/orders", demoOrdersRoute);
-  app.route("/webhooks", webhooksRoute);
+  if (midtrans) app.route("/webhooks", webhooksRoute);
   app.route("/kitchen", kitchenRoute(demoMode));
 
   app.notFound((c) => apiError(c, 404, "NOT_FOUND", "Route tidak ditemukan."));
   return app;
 }
 
-const app = createApp(false);
-const demoApp = createApp(true);
+const app = createApp(false, false);
+const demoApp = createApp(true, false);
+const midtransApp = createApp(false, true);
+const demoMidtransApp = createApp(true, true);
 
-export function appFor(demoMode?: string) {
-  return demoMode === "true" ? demoApp : app;
+export function appFor(demoMode?: string, paymentProvider?: string) {
+  const demo = demoMode === "true";
+  if (paymentProvider === "midtrans") return demo ? demoMidtransApp : midtransApp;
+  return demo ? demoApp : app;
 }
 
 export default {
   fetch(request, env, ctx) {
-    return appFor(env.DEMO_MODE).fetch(request, env, ctx);
+    return appFor(env.DEMO_MODE, env.PAYMENT_PROVIDER).fetch(request, env, ctx);
   },
   async scheduled(controller, env) {
     const result = await runMaintenanceCron(controller.cron, controller.scheduledTime, env.DB);

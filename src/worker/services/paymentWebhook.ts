@@ -36,32 +36,17 @@ export async function handlePaymentWebhook(
   const statusCode = stringField(body, "status_code");
   const grossAmount = stringField(body, "gross_amount");
   const signature = stringField(body, "signature_key");
-  const transactionStatus = stringField(body, "transaction_status");
-  const fraudStatus = stringField(body, "fraud_status");
 
   const db = drizzle(d1);
-  const order = orderId
-    ? (await db.select().from(orders).where(eq(orders.id, orderId)).limit(1))[0] ?? null
-    : null;
-
   const serverKey = config.serverKey;
-  let validSignature = false;
-  if (serverKey && orderId && statusCode && grossAmount && signature && HEX_SHA512.test(signature)) {
-    validSignature = await signatureMatches({
-      orderId,
-      statusCode,
-      grossAmount,
-      signature,
-      serverKey,
-    });
-  }
-
-  if (!validSignature) {
+  if (!serverKey || !orderId || !statusCode || !grossAmount || !signature || !HEX_SHA512.test(signature)
+    || !await signatureMatches({ orderId, statusCode, grossAmount, signature, serverKey })) {
+    // Jangan kaitkan order dari request yang belum terverifikasi. Waktu dicatat di createdAt.
     await recordPaymentEvent(db, {
-      orderId: order?.id ?? null,
-      externalStatus: transactionStatus,
+      orderId: null,
+      externalStatus: null,
       result: "REJECTED_SIGNATURE",
-      rawPayload: body,
+      rawPayload: { order_id: orderId?.slice(0, 64) ?? null, status_code: statusCode?.slice(0, 3) ?? null },
     });
     return {
       status: 401,
@@ -70,6 +55,9 @@ export async function handlePaymentWebhook(
     };
   }
 
+  const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  const transactionStatus = stringField(body, "transaction_status");
+  const fraudStatus = stringField(body, "fraud_status");
   const meta: PaymentEventMeta = {
     externalStatus: transactionStatus,
     rawPayload: body,

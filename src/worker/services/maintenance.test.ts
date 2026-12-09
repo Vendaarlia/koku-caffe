@@ -107,6 +107,23 @@ describe("Cron sweep dan retensi", () => {
     expect((await orderRow("ord_recent"))?.payment_status).toBe("PAID");
   });
 
+  it("menghapus event tanpa order yang melewati 7 hari pada cron retensi", async () => {
+    const cutoff = now.getTime() - 7 * day;
+    const insert = d1.prepare("INSERT INTO payment_events (id, source, result, created_at) VALUES (?, 'WEBHOOK', 'REJECTED_SIGNATURE', ?)");
+    await d1.batch([
+      insert.bind("evt_old", cutoff - 1),
+      insert.bind("evt_recent", cutoff + 1),
+    ]);
+
+    await worker.scheduled(
+      { cron: RETENTION_CRON, scheduledTime: now.getTime() } as ScheduledController,
+      { DB: d1 } as Env,
+    );
+
+    const { results } = await d1.prepare("SELECT id FROM payment_events WHERE order_id IS NULL").all<{ id: string }>();
+    expect(results).toEqual([{ id: "evt_recent" }]);
+  });
+
   it("meneruskan cron yang tepat dari handler scheduled Worker", async () => {
     await insertOrder({ id: "ord_expired", orderNumber: "KC-EXP1", paymentStatus: "PENDING", createdAt: new Date(now.getTime() - 20 * minute), expiresAt: new Date(now.getTime() - minute) });
 

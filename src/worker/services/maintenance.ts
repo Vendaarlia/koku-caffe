@@ -1,6 +1,6 @@
-import { and, eq, lt, lte } from "drizzle-orm";
+import { and, eq, isNull, lt, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { orders } from "../../db/schema";
+import { orders, paymentEvents } from "../../db/schema";
 import { ORDER_RETENTION_DAYS } from "../../shared/constants";
 
 /** Sweep PENDING yang sudah lewat expiresAt (PRD 4.6). */
@@ -21,8 +21,8 @@ export async function sweepExpiredOrders(d1: D1Database, now = new Date()) {
 }
 
 /**
- * Menghapus pesanan yang lebih tua dari masa retensi. `order_items` dan
- * `payment_events` ikut terhapus lewat foreign key cascade di D1.
+ * Menghapus pesanan lama beserta item dan event terkait lewat cascade.
+ * Event tanpa order dibersihkan berdasarkan waktunya sendiri.
  */
 export async function purgeOldOrders(
   d1: D1Database,
@@ -30,11 +30,12 @@ export async function purgeOldOrders(
   retentionDays = ORDER_RETENTION_DAYS,
 ) {
   const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
-  const deleted = await drizzle(d1)
-    .delete(orders)
-    .where(lt(orders.createdAt, cutoff))
-    .returning({ id: orders.id });
-  return deleted.length;
+  const db = drizzle(d1);
+  const [deletedOrders] = await db.batch([
+    db.delete(orders).where(lt(orders.createdAt, cutoff)).returning({ id: orders.id }),
+    db.delete(paymentEvents).where(and(isNull(paymentEvents.orderId), lt(paymentEvents.createdAt, cutoff))),
+  ]);
+  return deletedOrders.length;
 }
 
 export async function runMaintenanceCron(

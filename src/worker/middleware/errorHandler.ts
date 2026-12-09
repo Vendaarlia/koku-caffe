@@ -15,12 +15,13 @@ export type ApiErrorCode =
   | "ITEM_NOT_FOUND"
   | "MODIFIER_INVALID"
   | "INVALID_TRANSITION"
+  | "PAYLOAD_TOO_LARGE"
   | "TOO_MANY_PENDING_ORDERS"
   | "TOO_MANY_ATTEMPTS"
   | "CONFIG_INSECURE"
   | "INTERNAL_ERROR";
 
-type ErrorStatus = 400 | 401 | 404 | 409 | 422 | 429 | 500;
+type ErrorStatus = 400 | 401 | 404 | 409 | 413 | 422 | 429 | 500;
 
 /**
  * Format error standar sesuai PRD 7.1/7.2.

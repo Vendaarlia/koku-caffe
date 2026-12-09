@@ -466,18 +466,43 @@ function notification(overrides: Record<string, unknown> = {}): Record<string, u
   };
 }
 
+type WebhookEnv = { DB: D1Database; DEMO_MODE?: string; PAYMENT_PROVIDER?: string; MIDTRANS_SERVER_KEY?: string };
+
 function postWebhook(
   body: Record<string, unknown> | string,
-  env: { DB: D1Database; MIDTRANS_SERVER_KEY?: string } = { DB: d1, MIDTRANS_SERVER_KEY },
+  env: WebhookEnv = { DB: d1, PAYMENT_PROVIDER: "midtrans", MIDTRANS_SERVER_KEY },
+  contentLength?: string,
 ) {
-  return appFor().request("/api/webhooks/payment", {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (contentLength !== undefined) headers.set("Content-Length", contentLength);
+  return appFor(env.DEMO_MODE, env.PAYMENT_PROVIDER).request("/api/webhooks/payment", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: typeof body === "string" ? body : JSON.stringify(body),
   }, env);
 }
 
 describe("POST /api/webhooks/payment (D1 lokal)", () => {
+  it.each(["mock", "MIDTRANS", undefined])("tidak mendaftarkan webhook untuk provider %s, walau Server Key ada", async (provider) => {
+    await expectError(await postWebhook(notification(), {
+      DB: d1, DEMO_MODE: "true", PAYMENT_PROVIDER: provider, MIDTRANS_SERVER_KEY,
+    }), 404, "NOT_FOUND");
+    expect(await drizzle(d1).select().from(paymentEvents)).toEqual([]);
+  });
+
+  it.each([undefined, "1", "12000"])("menolak body lebih besar dari 10 KiB dengan Content-Length %s", async (contentLength) => {
+    const body = notification({ status_message: "é".repeat(6000) });
+    await expectError(await postWebhook(body, undefined, contentLength), 413, "PAYLOAD_TOO_LARGE");
+    expect(await drizzle(d1).select().from(paymentEvents)).toEqual([]);
+  });
+
+  it("menerima body tepat 10 KiB", async () => {
+    const body = JSON.stringify(notification()).padEnd(10 * 1024);
+    const response = await postWebhook(body);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+  });
+
   it("menerima settlement valid, menandai PAID, dan menyimpan payload notifikasi", async () => {
     const { order } = await createTestOrder();
     const body = notification({ order_id: order.id, transaction_status: "settlement" });
@@ -512,22 +537,33 @@ describe("POST /api/webhooks/payment (D1 lokal)", () => {
     expect((await readOrder(order.id)).order).toMatchObject({ paymentStatus: "PAID", paidAt: paid.paidAt });
   });
 
-  it("menolak signature salah dengan 401 dan tidak mengubah status", async () => {
+  it("menolak signature salah, tidak mengubah status, dan hanya mencatat metadata", async () => {
     const { order } = await createTestOrder();
     const body = notification({ order_id: order.id, signature_key: "0".repeat(128) });
+    const now = new Date(Date.parse(order.createdAt) + 1000);
+    vi.useFakeTimers({ toFake: ["Date"], now });
+
     await expectError(await postWebhook(body), 401, "INVALID_SIGNATURE");
     expect((await readOrder(order.id)).order.paymentStatus).toBe("PENDING");
-    expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([{
-      orderId: order.id, source: "WEBHOOK", externalStatus: "settlement", result: "REJECTED_SIGNATURE",
+    expect(await drizzle(d1).select().from(paymentEvents)).toEqual([{
+      id: expect.any(String), orderId: null, source: "WEBHOOK", externalStatus: null, result: "REJECTED_SIGNATURE",
+      rawPayload: { order_id: order.id, status_code: "200" }, createdAt: now,
     }]);
+  });
+
+  it("membatasi panjang metadata dari webhook yang ditolak", async () => {
+    const body = { order_id: "x".repeat(200), status_code: "1".repeat(200) };
+    await expectError(await postWebhook(body), 401, "INVALID_SIGNATURE");
+    const [event] = await drizzle(d1).select().from(paymentEvents);
+    expect(event.rawPayload).toEqual({ order_id: "x".repeat(64), status_code: "111" });
   });
 
   it("menolak notifikasi saat server key belum diatur", async () => {
     const { order } = await createTestOrder();
     const body = notification({ order_id: order.id });
-    await expectError(await postWebhook(body, { DB: d1 }), 401, "INVALID_SIGNATURE");
+    await expectError(await postWebhook(body, { DB: d1, PAYMENT_PROVIDER: "midtrans" }), 401, "INVALID_SIGNATURE");
     expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([
-      { orderId: order.id, result: "REJECTED_SIGNATURE" },
+      { orderId: null, result: "REJECTED_SIGNATURE" },
     ]);
   });
 

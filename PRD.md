@@ -677,6 +677,7 @@ Dihasilkan oleh `scripts/seed.ts` menjadi `seed.sql` (`npm run db:seed:local` da
 | 409 | `ORDER_EXPIRED` | Order sudah kedaluwarsa |
 | 409 | `ORDER_NOT_PENDING` | Order sudah tidak PENDING (FAILED) |
 | 409 | `STATUS_CONFLICT` | `from` tidak cocok dengan status saat ini (`details.currentStatus`) |
+| 413 | `PAYLOAD_TOO_LARGE` | Body webhook melebihi 10 KiB |
 | 422 | `ITEM_NOT_FOUND` | `menuItemId` tidak ada |
 | 422 | `MODIFIER_INVALID` | Modifier tidak valid atau grup wajib kosong (`details.itemIndex`, `details.reason`) |
 | 422 | `INVALID_TRANSITION` | Transisi status dapur tidak diizinkan |
@@ -856,7 +857,9 @@ Response 201:
 - Error: `404 ORDER_NOT_FOUND`, `409 ORDER_EXPIRED`, `409 ORDER_NOT_PENDING`.
 
 #### `POST /api/webhooks/payment` (Fase 2, Midtrans)
-- Verifikasi signature: `SHA512(order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY)` harus sama dengan `signature_key`. Jika tidak → `401 INVALID_SIGNATURE` dan dicatat sebagai `REJECTED_SIGNATURE`.
+- Hanya didaftarkan jika `PAYMENT_PROVIDER="midtrans"`; selain itu → `404 NOT_FOUND`.
+- Body maksimal 10 KiB. Body yang lebih besar ditolak sebelum diproses → `413 PAYLOAD_TOO_LARGE`.
+- Verifikasi signature: `SHA512(order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY)` harus sama dengan `signature_key`. Jika tidak → `401 INVALID_SIGNATURE` dan dicatat sebagai `REJECTED_SIGNATURE` dengan `order_id` dan `status_code` yang dibatasi panjangnya serta waktu penerimaan server, tanpa payload penuh atau relasi ke order.
 - Cocokkan `order_id` (= `orders.id`) dan pastikan `gross_amount` sama dengan `grandTotal`. Jika beda, tolak dan catat.
 - Mapping `transaction_status`:
 
@@ -868,15 +871,15 @@ Response 201:
 | `pending` | abaikan |
 
 - Selalu balas `200 { "ok": true }` untuk notifikasi dengan signature valid (termasuk duplikat atau diabaikan), agar gateway tidak mengirim ulang tanpa henti.
-- Semua notifikasi dicatat di `payment_events`.
+- Notifikasi yang diproses dicatat di `payment_events`. Event tanpa relasi ke order ikut dibersihkan oleh cron retensi setelah 7 hari.
 
 #### Kitchen Auth
 - `POST /api/kitchen/auth/login` body `{ "pin": "1234" }`.
   - Sukses: `204` dan `Set-Cookie: kc_staff=<payload>.<hmac>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=43200` (12 jam).
   - Perbandingan PIN dengan **constant-time compare**.
   - Pembatasan: maksimal 5 percobaan gagal per IP per menit, lalu `429 TOO_MANY_ATTEMPTS`. Implementasi sederhana: tabel kecil atau Cloudflare Rate Limiting rule.
-- `POST /api/kitchen/auth/demo`: hanya `DEMO_MODE`. Menerbitkan cookie yang sama tanpa PIN.
-- Cookie: `payload = base64url({ role:'staff', exp })`, `hmac = HMAC-SHA256(payload, SESSION_SECRET)` (Web Crypto API). `requireStaff` memverifikasi tanda tangan dan `exp`.
+- `POST /api/kitchen/auth/demo`: hanya `DEMO_MODE="true"`. Menerbitkan cookie bertanda `demo: true` tanpa PIN.
+- Cookie: `payload = base64url({ role:'staff', exp, demo })`, `hmac = HMAC-SHA256(payload, SESSION_SECRET)` (Web Crypto API). `demo` bernilai `true` untuk sesi yang dibuat saat mode demo aktif. `requireStaff` memverifikasi tanda tangan dan `exp`, menolak cookie lama tanpa penanda, dan menolak cookie bertanda demo jika `DEMO_MODE !== "true"`.
 - `POST /api/kitchen/auth/logout`: `204` dan cookie dihapus.
 - `GET /api/kitchen/session`: `200 { "authenticated": true }` atau `401`.
 - Karena cookie `SameSite=Strict` dan same-origin, tidak diperlukan CSRF token tambahan untuk MVP.
@@ -1162,6 +1165,8 @@ Kerjakan **berurutan**. Setiap milestone punya Definition of Done (DoD) yang bis
 - Laporan penjualan harian.
 - Pengelompokan tiket per meja di dapur.
 - PWA untuk dapur (tetap terbuka, wake-lock layar).
+- Review keamanan — ditunda sampai Midtrans diaktifkan: **A** (konfirmasi via Get Transaction Status Midtrans sebelum mengubah status ke `PAID` atau `FAILED`; `PAID` mensyaratkan `status_code=200`), **C** (lazy expiry di jalur `deny`/`cancel`/`failure`), **D** (samakan tenggat Midtrans dengan `expiresAt` lokal), serta dukungan **Signature Secret Key** yang terpisah dari Server Key.
+- **Risiko rendah yang diterima:** PATCH dapur lama bisa diterapkan setelah “Kembalikan” jika status kembali cocok dengan `from` pada request lama.
 
 ---
 
