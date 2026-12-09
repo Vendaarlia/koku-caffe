@@ -1,0 +1,4 @@
+# Salin file ini menjadi .dev.vars untuk pengembangan lokal.
+# JANGAN gunakan nilai contoh ini di produksi.
+KITCHEN_PIN="1234"
+SESSION_SECRET="ganti-dengan-string-acak-minimal-32-karakter"

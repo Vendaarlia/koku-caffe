@@ -1,0 +1,34 @@
+/**
+ * Konfigurasi Worker Koku Caffe.
+ * https://developers.cloudflare.com/workers/wrangler/configuration/
+ *
+ * `assets.directory` tidak diisi karena @cloudflare/vite-plugin otomatis
+ * mengarahkannya ke hasil build klien (dist/client).
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "koku-caffe",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-09",
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "koku-caffe-db",
+      // TODO (saat deploy): ganti dengan database_id dari `wrangler d1 create koku-caffe-db`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "DEMO_MODE": "true",
+    "PAYMENT_PROVIDER": "mock"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "upload_source_maps": true
+}
