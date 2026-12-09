@@ -13,9 +13,10 @@ const tagStyles: Record<string, string> = {
 type MenuCardProps = {
   item: MenuItem;
   categorySlug: string;
+  onSelect: (item: MenuItem) => void;
 };
 
-export function MenuCard({ item, categorySlug }: MenuCardProps) {
+export function MenuCard({ item, categorySlug, onSelect }: MenuCardProps) {
   const hasModifiers = (item.modifiers?.length ?? 0) > 0;
   const actionLabel = hasModifiers ? "Pilih" : "+";
 
@@ -62,6 +63,7 @@ export function MenuCard({ item, categorySlug }: MenuCardProps) {
           <button
             type="button"
             disabled={!item.isAvailable}
+            onClick={() => onSelect(item)}
             aria-label={
               item.isAvailable
                 ? `${hasModifiers ? "Pilih" : "Tambah"} ${item.name}`
@@ -69,8 +71,8 @@ export function MenuCard({ item, categorySlug }: MenuCardProps) {
             }
             title={
               item.isAvailable
-                ? "Keranjang akan aktif pada milestone berikutnya"
-                : undefined
+                ? undefined
+                : "Menu sedang habis dan tidak bisa ditambahkan"
             }
             className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-3 text-sm font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none ${
               item.isAvailable

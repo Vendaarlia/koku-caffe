@@ -4,7 +4,7 @@ Web app pemesanan meja mandiri untuk kafe Jepang kasual. Fondasi proyek mengikut
 
 ## Status
 
-**M2 — menu pelanggan.** Yang sudah ada:
+**M3 — keranjang pelanggan.** Yang sudah ada:
 
 - React + Vite + TypeScript dengan Cloudflare Vite plugin
 - Hono sebagai API di Worker yang sama
@@ -21,6 +21,15 @@ Web app pemesanan meja mandiri untuk kafe Jepang kasual. Fondasi proyek mengikut
   - skeleton saat memuat
   - empty state token tidak valid + tombol demo
   - refetch ketersediaan setiap 15 detik (berhenti saat tab tersembunyi)
+- Keranjang pelanggan:
+  - `src/shared/pricing.ts` untuk unit price, subtotal, PB1 10%, total, dan validasi modifier
+  - unit test Vitest untuk kasus wajib PRD 13.1
+  - store Zustand per meja dengan key `koku:cart:<qrToken>`
+  - Bottom Sheet modifier (radio, grup wajib, stepper kuantitas)
+  - Cart Drawer (catatan maks. 100 karakter, nama panggilan 1–30, metode bayar, konfirmasi hapus)
+  - bar keranjang mengambang dan rincian Subtotal/PB1/Total
+  - nama terakhir disimpan di `koku:customerName`
+  - tombol Bayar masih placeholder dan **belum** memanggil API (menunggu M4)
 
 ## Prasyarat
 
@@ -65,6 +74,27 @@ Hasil `/api/config` yang diharapkan:
 ```
 
 Token kosong atau tidak dikenal akan menghasilkan `404` dengan kode `TABLE_INVALID`.
+
+Data keranjang disimpan di localStorage browser:
+
+- `koku:cart:04-q3w5k8m2` — baris keranjang untuk Meja 04
+- `koku:customerName` — nama panggilan terakhir
+
+Hapus kedua key tersebut lewat DevTools → Application → Local Storage jika ingin mengulang demo dari keranjang kosong.
+
+## Pengujian
+
+```bash
+npm test          # sekali jalan
+npm run test:watch
+```
+
+Hasil yang diharapkan untuk unit test pricing:
+
+```text
+Test Files  1 passed (1)
+Tests       8 passed (8)
+```
 
 ## Variabel rahasia lokal
 
