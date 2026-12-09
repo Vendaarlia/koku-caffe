@@ -5,7 +5,7 @@ export default function LandingPage() {
   return (
     <main className="flex min-h-dvh flex-col bg-washi">
       <div className="mx-auto flex w-full max-w-[480px] flex-1 flex-col px-6 pt-12 pb-10">
-        <p className="text-[10px] font-semibold tracking-[0.18em] text-vermilion uppercase">
+        <p className="text-[10px] font-semibold tracking-[0.18em] text-crimson uppercase">
           Modern Japanese Cafe
         </p>
         <h1 className="mt-2 text-4xl font-bold tracking-tight text-ink">

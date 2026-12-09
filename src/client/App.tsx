@@ -8,7 +8,7 @@ function NotFoundPage() {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-washi px-6 py-12">
       <div className="w-full max-w-sm rounded-3xl border border-warm-border bg-surface p-8 text-center">
-        <p className="text-xs font-semibold tracking-[0.18em] text-vermilion uppercase">
+        <p className="text-xs font-semibold tracking-[0.18em] text-crimson uppercase">
           Koku Caffe
         </p>
         <h1 className="mt-3 text-2xl font-bold">Halaman tidak ditemukan</h1>

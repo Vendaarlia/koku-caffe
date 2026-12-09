@@ -25,6 +25,7 @@ const STICKY_OFFSET = 136;
 
 type MenuReadyProps = {
   menu: MenuResponse;
+  onRetry?: () => void;
 };
 
 type SheetSelection = {
@@ -54,7 +55,7 @@ function CartToast({ message }: { message: CartMessage }) {
   );
 }
 
-function MenuContent({ menu }: MenuReadyProps) {
+function MenuContent({ menu, onRetry }: MenuReadyProps) {
   const addLine = useCart((state) => state.addLine);
   const [sheetSelection, setSheetSelection] = useState<SheetSelection | null>(
     null,
@@ -243,7 +244,24 @@ function MenuContent({ menu }: MenuReadyProps) {
       <main className="mx-auto max-w-[480px] px-4 pt-4 pb-32">
         <ActiveOrderBanner qrToken={menu.table.qrToken} menuDisconnected={disconnected} />
 
-        {groups.map((group) => (
+        {groups.length === 0 ? (
+          <section className="rounded-3xl border border-warm-border bg-surface p-8 text-center">
+            <span aria-hidden="true" className="mx-auto grid size-14 place-items-center rounded-2xl bg-washi text-2xl">🍽️</span>
+            <h2 className="mt-4 text-lg font-bold text-ink">Menu belum tersedia</h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Belum ada menu yang bisa dipesan saat ini. Silakan coba lagi atau panggil staf.
+            </p>
+            {onRetry ? (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="mt-5 inline-flex min-h-12 items-center justify-center rounded-full bg-vermilion px-6 text-sm font-bold text-white hover:bg-[#bf2f18] focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
+              >
+                Coba Lagi
+              </button>
+            ) : null}
+          </section>
+        ) : groups.map((group) => (
           <section
             key={group.category.id}
             id={`category-${group.category.slug}`}
@@ -297,10 +315,10 @@ function MenuContent({ menu }: MenuReadyProps) {
   );
 }
 
-function MenuReady({ menu }: MenuReadyProps) {
+function MenuReady({ menu, onRetry }: MenuReadyProps) {
   return (
     <CartProvider key={menu.table.qrToken} qrToken={menu.table.qrToken}>
-      <MenuContent menu={menu} />
+      <MenuContent menu={menu} onRetry={onRetry} />
     </CartProvider>
   );
 }

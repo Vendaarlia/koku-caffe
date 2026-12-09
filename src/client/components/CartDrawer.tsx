@@ -329,7 +329,7 @@ export function CartDrawer({
                           setEditingNotesId(null);
                         }
                       }}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-crimson px-3 text-xs font-semibold text-white transition-colors hover:bg-[#971d14] focus-visible:ring-2 focus-visible:ring-crimson focus-visible:outline-none"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-crimson px-3 text-xs font-semibold text-white transition-colors hover:bg-[#971d14] focus-visible:ring-2 focus-visible:ring-crimson focus-visible:outline-none"
                     >
                       <TrashIcon />
                       Hapus
@@ -342,7 +342,7 @@ export function CartDrawer({
                         type="button"
                         aria-label={`Kurangi jumlah ${line.name}`}
                         onClick={() => handleDecrease(line)}
-                        className="inline-flex size-9 items-center justify-center rounded-full text-lg font-bold text-ink transition-colors hover:bg-washi focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+                        className="inline-flex size-11 items-center justify-center rounded-full text-lg font-bold text-ink transition-colors hover:bg-washi focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
                       >
                         −
                       </button>
@@ -359,7 +359,7 @@ export function CartDrawer({
                         onClick={() =>
                           setQuantity(line.id, line.quantity + 1)
                         }
-                        className="inline-flex size-9 items-center justify-center rounded-full text-lg font-bold text-ink transition-colors hover:bg-washi disabled:cursor-not-allowed disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+                        className="inline-flex size-11 items-center justify-center rounded-full text-lg font-bold text-ink transition-colors hover:bg-washi disabled:cursor-not-allowed disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
                       >
                         +
                       </button>
@@ -370,7 +370,7 @@ export function CartDrawer({
                       onClick={() =>
                         setEditingNotesId(isEditingNotes ? null : line.id)
                       }
-                      className="inline-flex min-h-9 items-center rounded-full px-2 text-xs font-semibold text-vermilion transition-colors hover:bg-[#FBE9E4] focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+                      className="inline-flex min-h-11 items-center rounded-full px-2 text-xs font-semibold text-vermilion transition-colors hover:bg-[#FBE9E4] focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
                     >
                       {line.notes ? "Ubah catatan" : "+ Catatan"}
                     </button>
@@ -392,14 +392,14 @@ export function CartDrawer({
                             setEditingNotesId(null);
                           }
                         }}
-                        className="inline-flex min-h-9 flex-1 items-center justify-center rounded-full bg-crimson px-3 text-xs font-semibold text-white transition-colors hover:bg-[#971d14] focus-visible:ring-2 focus-visible:ring-crimson focus-visible:outline-none"
+                        className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-crimson px-3 text-xs font-semibold text-white transition-colors hover:bg-[#971d14] focus-visible:ring-2 focus-visible:ring-crimson focus-visible:outline-none"
                       >
                         Ya, Hapus
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmRemoveId(null)}
-                        className="inline-flex min-h-9 flex-1 items-center justify-center rounded-full border border-warm-border bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-washi focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+                        className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-warm-border bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-washi focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
                       >
                         Batal
                       </button>
@@ -433,7 +433,7 @@ export function CartDrawer({
                       <button
                         type="button"
                         onClick={() => setEditingNotesId(null)}
-                        className="font-semibold text-vermilion focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+                        className="inline-flex min-h-11 items-center px-1 font-semibold text-vermilion focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
                       >
                         Selesai
                       </button>

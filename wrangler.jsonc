@@ -27,6 +27,10 @@
     "DEMO_MODE": "true",
     "PAYMENT_PROVIDER": "mock"
   },
+  "triggers": {
+    // Sweep PENDING kedaluwarsa tiap 5 menit dan retensi harian 00:00 WIB.
+    "crons": ["*/5 * * * *", "0 17 * * *"]
+  },
   "observability": {
     "enabled": true
   },

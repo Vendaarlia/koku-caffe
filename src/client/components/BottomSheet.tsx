@@ -43,6 +43,9 @@ export function BottomSheet({
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
   const dragStartY = useRef<number | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const requestCloseRef = useRef<() => void>(() => {});
+  const previousFocus = useRef<HTMLElement | null>(null);
 
   const requestClose = useCallback(() => {
     setDragY(0);
@@ -50,6 +53,10 @@ export function BottomSheet({
     dragStartY.current = null;
     onClose();
   }, [onClose]);
+
+  useEffect(() => {
+    requestCloseRef.current = requestClose;
+  }, [requestClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -65,16 +72,58 @@ export function BottomSheet({
   useEffect(() => {
     if (!open) return;
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") requestClose();
+    previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = dialogRef.current;
+
+    function focusable() {
+      if (!dialog) return [];
+      return Array.from(dialog.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )).filter((element) => element.tabIndex !== -1);
     }
 
-    window.addEventListener("keydown", handleKeyDown);
+    const frame = window.requestAnimationFrame(() => {
+      const [first] = focusable();
+      (first ?? dialog)?.focus({ preventScroll: true });
+    });
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        requestCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const items = focusable();
+      if (items.length === 0) {
+        event.preventDefault();
+        dialog?.focus({ preventScroll: true });
+        return;
+      }
+
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      const inside = Boolean(dialog?.contains(active));
+
+      if (event.shiftKey && (active === first || !inside)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !inside)) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown, true);
 
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", handleKeyDown, true);
+      previousFocus.current?.focus({ preventScroll: true });
     };
-  }, [open, requestClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -106,21 +155,24 @@ export function BottomSheet({
     <div className="fixed inset-0 z-40">
       <button
         type="button"
+        tabIndex={-1}
         aria-label="Tutup"
         onClick={requestClose}
         className="absolute inset-0 h-full w-full cursor-default bg-ink/45 backdrop-blur-[1px]"
       />
 
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
         style={
           dragY > 0
             ? { transform: `translateY(${dragY}px)` }
             : undefined
         }
-        className={`absolute inset-x-0 bottom-0 mx-auto flex max-h-[90dvh] w-full max-w-[480px] flex-col rounded-t-3xl bg-surface shadow-2xl ${
+        className={`absolute inset-x-0 bottom-0 mx-auto flex max-h-[90dvh] w-full max-w-[480px] flex-col rounded-t-3xl bg-surface shadow-2xl focus:outline-none ${
           dragging ? "" : "transition-transform duration-200"
         }`}
       >
@@ -146,7 +198,7 @@ export function BottomSheet({
               type="button"
               onClick={requestClose}
               aria-label="Tutup"
-              className="-mr-1 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-washi hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+              className="-mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-washi hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
             >
               <CloseIcon />
             </button>

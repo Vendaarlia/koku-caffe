@@ -128,5 +128,5 @@ export default function MenuPage() {
     );
   }
 
-  return <MenuReady menu={menuQuery.data} />;
+  return <MenuReady menu={menuQuery.data} onRetry={() => void menuQuery.refetch()} />;
 }

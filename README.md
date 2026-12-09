@@ -4,7 +4,7 @@ Web app pemesanan meja mandiri untuk kafe Jepang kasual. Fondasi proyek mengikut
 
 ## Status
 
-**M5c — pesan lagi, pemulihan sesi, dan penanganan stok habis saat checkout.** Yang sudah ada:
+**M6 — kualitas: state layar, aksesibilitas, performa, cron, dan dokumentasi demo.** Yang sudah ada:
 
 - React + Vite + TypeScript dengan Cloudflare Vite plugin
 - Hono sebagai API di Worker yang sama
@@ -37,6 +37,10 @@ Web app pemesanan meja mandiri untuk kafe Jepang kasual. Fondasi proyek mengikut
 - Pelacak pesanan menampilkan tahap dapur dan struk digital, dengan polling yang dijeda saat tab tersembunyi. Keranjang yang belum diubah dikosongkan setelah pembayaran terdeteksi, bukan saat menekan Bayar.
 - API staf dapur: login PIN, login demo, cek sesi, dan logout. Cookie staf ditandatangani dan berlaku 12 jam. Setelah lima PIN salah dalam 60 detik, percobaan berikutnya dari IP yang sama ditolak sementara.
 - `/kitchen` menyediakan layar PIN, papan Waiting / Preparing / Ready untuk pesanan yang sudah dibayar, timer tiket, sorotan dan suara opsional, serta tab Stok Menu. Perubahan tahap dan stok disimpan lewat API staf; tiket yang sudah diantar keluar dari papan.
+- Setiap layar punya state loading, error, dan empty yang eksplisit: skeleton menu, tiket kosong di dapur, keranjang kosong, sesi staf gagal, dan batas error aplikasi dengan tombol **Muat Ulang**.
+- Aksesibilitas: tap target minimal 44 px, label pada kontrol, fokus terlihat, drawer/sheet bisa ditutup lewat tombol, gestur, dan tombol Escape, serta fokus keyboard terkurung di dalam sheet.
+- Cron Trigger: sweep pesanan `PENDING` yang kedaluwarsa tiap 5 menit dan retensi harian yang menghapus pesanan lebih dari 7 hari beserta item dan event auditnya.
+- Anggaran performa: JavaScript awal sekitar 120 KB gzip dan gambar menu memakai `loading="lazy"` dengan dimensi tetap.
 
 ## Prasyarat
 
@@ -107,6 +111,36 @@ Data keranjang disimpan di localStorage browser:
 4. Di **Stok Menu**, ubah Edamame menjadi **Sold Out**. Di menu pelanggan, Edamame menjadi **Habis** pada pembaruan ketersediaan berikutnya. Kembalikan stok ke **Available** setelah mencoba.
 5. Tekan **Keluar** untuk kembali ke layar PIN. `curl -i http://localhost:5173/api/kitchen/orders` tanpa cookie menghasilkan `401 UNAUTHORIZED`.
 
+### Skrip demo split-screen (PRD 13.4)
+
+Siapkan dua jendela berdampingan:
+
+1. Kiri: HP/emulator dengan `http://localhost:5173/menu?t=04-q3w5k8m2`. Kanan: `http://localhost:5173/kitchen`, lalu **Masuk Mode Demo Staff**.
+2. Di kiri, pesan 2 item: satu tanpa modifier (mis. Edamame) dan satu dengan modifier + catatan (mis. Chicken Katsu Don, Togarashi, catatan "Tanpa daun bawang").
+3. Isi nama panggilan, tekan **Bayar**, lalu **Simulasikan Pembayaran Berhasil**. Tiket muncul di kolom **Waiting** dalam ±4 detik dengan sorotan **BARU**.
+4. Di kanan, tekan **Mulai Masak** → **Tandai Siap** → **Sudah Diantar**. Di kiri, tahap pelacak ikut berpindah tanpa refresh dan tiket hilang dari papan setelah diantar.
+5. Di kanan, buka **Stok Menu** dan matikan Edamame. Dalam ±15 detik (atau saat keranjang dibuka), kartu Edamame di kiri berubah menjadi **Habis**.
+6. Aktifkan **🔔 Suara** di kanan sebelum membuat tiket berikutnya untuk mendengar nada notifikasi.
+
+### Cron sweep dan retensi lokal
+
+Saat `npm run dev` berjalan, picu handler cron secara manual:
+
+```bash
+# Sweep PENDING kedaluwarsa (jadwal tiap 5 menit)
+curl "http://localhost:5173/cdn-cgi/local/scheduled?cron=*/5+*+*+*+*&format=json"
+
+# Retensi harian (jadwal 00:00 WIB)
+curl "http://localhost:5173/cdn-cgi/local/scheduled?cron=0+17+*+*+*&format=json"
+```
+
+Hasil yang diharapkan: `{"outcome":"ok","noRetry":false}`. Untuk menguji retensi tanpa menunggu 7 hari, mundurkan `created_at` satu pesanan lewat D1 lokal, lalu picu cron retensi dan cek jumlah barisnya:
+
+```bash
+npx wrangler d1 execute koku-caffe-db --local --command "UPDATE orders SET created_at = created_at - 691200000"
+npx wrangler d1 execute koku-caffe-db --local --command "SELECT COUNT(*) AS total FROM orders"
+```
+
 ## Pengujian
 
 ```bash
@@ -114,7 +148,16 @@ npm test          # sekali jalan
 npm run test:watch
 ```
 
-Hasil yang diharapkan: **105 tes lulus**, termasuk pengujian banner pesanan terbaru, stok habis saat checkout, dan pemulihan otomatis setelah koneksi putus. Tes API memakai D1 lokal sementara, tanpa menyentuh database pengembangan atau memerlukan akun Cloudflare.
+Hasil yang diharapkan: **114 tes lulus**, termasuk pengujian state loading/error/empty, Escape pada drawer, banner pesanan terbaru, stok habis saat checkout, pemulihan otomatis setelah koneksi putus, serta sweep kedaluwarsa dan retensi 7 hari. Tes API memakai D1 lokal sementara, tanpa menyentuh database pengembangan atau memerlukan akun Cloudflare.
+
+Pemeriksaan kualitas manual (tidak dijalankan oleh `npm test`):
+
+```bash
+# Lighthouse mobile pada halaman menu (target Performance ≥ 85, Accessibility ≥ 90)
+npx -y lighthouse "http://localhost:5173/menu?t=04-q3w5k8m2" --only-categories=performance,accessibility --chrome-flags="--headless=new"
+```
+
+Hasil terukur pada build produksi: **Performance 90–100** dan **Accessibility 100**. Skor dapat berbeda sedikit antar mesin.
 
 ## Variabel rahasia lokal
 

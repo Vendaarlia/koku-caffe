@@ -15,7 +15,7 @@ export function MenuHeader({
     <div className="sticky top-0 z-30 border-b border-warm-border bg-washi/95 backdrop-blur">
       <header className="mx-auto flex max-w-[480px] items-center justify-between gap-3 px-4 py-3">
         <div className="min-w-0">
-          <p className="truncate text-[10px] font-semibold tracking-[0.18em] text-vermilion uppercase">
+          <p className="truncate text-[10px] font-semibold tracking-[0.18em] text-crimson uppercase">
             Modern Japanese Cafe
           </p>
           <h1 className="text-xl font-bold tracking-tight text-ink">

@@ -81,6 +81,17 @@ export function PaymentScreen({ detail, refresh }: { detail: OrderDetail; refres
         ) : <p role="status" className="mt-2 text-sm text-muted">Kode pembayaran tidak tersedia.</p>}
       </section>
 
+      {config.isPending ? (
+        <p role="status" className="text-center text-xs font-semibold text-muted">Memeriksa mode demo…</p>
+      ) : null}
+      {config.isError ? (
+        <section className={`${orderCardClass} text-center`} role="alert">
+          <h2 className="text-base font-bold">Mode demo gagal diperiksa</h2>
+          <p className="mt-1 text-sm text-muted">Panel simulasi mungkin tidak muncul. Periksa koneksi lalu coba lagi.</p>
+          <button type="button" onClick={() => void config.refetch()} className={`${orderButtonClass} mt-3`}>Coba Lagi</button>
+        </section>
+      ) : null}
+
       {config.data?.demoMode === true ? (
         <section className="rounded-3xl border border-amber-warning/40 bg-[#FBF3E3] p-5">
           <h2 className="text-xs font-bold tracking-wide text-[#704C15]">SANDBOX / PORTFOLIO DEMO MODE</h2>

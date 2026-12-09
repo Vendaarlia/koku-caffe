@@ -63,11 +63,12 @@ function mockApi(options: {
   onCreate?: (body: unknown) => Promise<Response>;
   onAvailability?: () => Response;
   onMenu?: () => Response;
+  onConfig?: () => Response;
   onOrder?: (orderId: string) => Response;
 } = {}) {
   let detail = options.detail ?? pending;
   return vi.fn(async (path: string, init?: RequestInit) => {
-    if (path === "/api/config") return Response.json({ demoMode: options.demo ?? true, paymentProvider: "mock", pb1Percent: 10, paymentTtlSeconds: 900 });
+    if (path === "/api/config") return options.onConfig?.() ?? Response.json({ demoMode: options.demo ?? true, paymentProvider: "mock", pb1Percent: 10, paymentTtlSeconds: 900 });
     if (path.startsWith("/api/menu/availability")) return options.onAvailability?.() ?? Response.json({ items: [{ id: "edamame", isAvailable: true }], serverTime: createdAt });
     if (path.startsWith("/api/menu?")) return options.onMenu?.() ?? Response.json(menu);
     if (path === "/api/orders" && init?.method === "POST") {
@@ -401,5 +402,45 @@ describe("Polling pelanggan", () => {
     await act(async () => { finish("working"); });
     await act(() => vi.advanceTimersByTimeAsync(2500));
     expect(request).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("State loading, error, dan empty", () => {
+  it("menampilkan empty state menu lalu memuat ulang saat Coba Lagi", async () => {
+    let empty = true;
+    vi.stubGlobal("fetch", mockApi({ onMenu: () => Response.json(empty ? { ...menu, items: [] } : menu) }));
+    mount(menuUrl);
+    expect(await screen.findByRole("heading", { name: "Menu belum tersedia" })).toBeTruthy();
+    empty = false;
+    fireEvent.click(screen.getByRole("button", { name: "Coba Lagi" }));
+    expect(await screen.findByRole("button", { name: /tambah edamame/i })).toBeTruthy();
+  });
+
+  it("menampilkan error menu dan memulihkan tampilan lewat Coba Lagi", async () => {
+    let failed = true;
+    vi.stubGlobal("fetch", mockApi({ onMenu: () => failed
+      ? Response.json({ error: { code: "INTERNAL_ERROR", message: "Gagal." } }, { status: 500 })
+      : Response.json(menu) }));
+    mount(menuUrl);
+    expect(await screen.findByRole("heading", { name: "Menu gagal dimuat" }, { timeout: 5000 })).toBeTruthy();
+    failed = false;
+    fireEvent.click(screen.getByRole("button", { name: "Coba Lagi" }));
+    expect(await screen.findByRole("button", { name: /tambah edamame/i })).toBeTruthy();
+  });
+
+  it("menampilkan kegagalan mode demo di layar pembayaran tanpa tombol simulasi", async () => {
+    vi.stubGlobal("fetch", mockApi({ onConfig: () => Response.json({ error: { code: "INTERNAL_ERROR", message: "Gagal." } }, { status: 500 }) }));
+    mount(payUrl);
+    expect(await screen.findByRole("heading", { name: "Mode demo gagal diperiksa" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /simulasikan pembayaran berhasil/i })).toBeNull();
+  });
+
+  it("menutup keranjang dengan tombol Escape", async () => {
+    fillCart();
+    vi.stubGlobal("fetch", mockApi());
+    mount(menuUrl);
+    await openCart();
+    await act(async () => { fireEvent.keyDown(document, { key: "Escape" }); });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

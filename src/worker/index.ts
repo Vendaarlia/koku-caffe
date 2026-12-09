@@ -5,6 +5,7 @@ import { health } from "./routes/health";
 import { kitchenRoute } from "./routes/kitchenAuth";
 import { menuRoute } from "./routes/menu";
 import { demoOrdersRoute, ordersRoute } from "./routes/orders";
+import { runMaintenanceCron } from "./services/maintenance";
 
 function createApp(demoMode: boolean) {
   const app = new Hono().basePath("/api");
@@ -35,5 +36,9 @@ export function appFor(demoMode?: string) {
 export default {
   fetch(request, env, ctx) {
     return appFor(env.DEMO_MODE).fetch(request, env, ctx);
+  },
+  async scheduled(controller, env) {
+    const result = await runMaintenanceCron(controller.cron, controller.scheduledTime, env.DB);
+    console.log({ event: "maintenance_cron", cron: controller.cron, ...result });
   },
 } satisfies ExportedHandler<Env>;

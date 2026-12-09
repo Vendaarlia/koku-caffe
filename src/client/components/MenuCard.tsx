@@ -23,7 +23,7 @@ export function MenuCard({ item, categorySlug, onSelect }: MenuCardProps) {
   return (
     <article
       className={`flex gap-3 rounded-2xl border border-warm-border bg-surface p-3 shadow-sm ${
-        item.isAvailable ? "" : "opacity-60"
+        item.isAvailable ? "" : "border-dashed"
       }`}
     >
       <MenuImage

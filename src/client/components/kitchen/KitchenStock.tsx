@@ -6,7 +6,7 @@ export function KitchenStock({ menu, busy, onChange }: {
   busy: ReadonlyMap<string, boolean>;
   onChange: (item: KitchenStockItem) => void;
 }) {
-  if (!menu.items.length) return <p className="text-sm text-muted">Belum ada menu.</p>;
+  if (!menu.items.length || !menu.categories.length) return <p className="rounded-2xl border border-warm-border bg-surface p-4 text-sm text-muted">Belum ada menu. Tambahkan menu lewat seed untuk melihat daftar stok.</p>;
   return (
     <div className="grid items-start gap-4 lg:grid-cols-2">
       {menu.categories.map((category) => (

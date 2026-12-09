@@ -226,7 +226,7 @@ export function ModifierSheet({
             aria-label="Kurangi jumlah"
             disabled={quantity <= 1}
             onClick={() => setQuantity((current) => Math.max(1, current - 1))}
-            className="inline-flex size-10 items-center justify-center rounded-full border border-warm-border text-lg font-bold text-ink transition-colors hover:bg-washi disabled:cursor-not-allowed disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+            className="inline-flex size-11 items-center justify-center rounded-full border border-warm-border text-lg font-bold text-ink transition-colors hover:bg-washi disabled:cursor-not-allowed disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
           >
             −
           </button>
@@ -245,7 +245,7 @@ export function ModifierSheet({
                 Math.min(MAX_LINE_QUANTITY, current + 1),
               )
             }
-            className="inline-flex size-10 items-center justify-center rounded-full border border-warm-border text-lg font-bold text-ink transition-colors hover:bg-washi disabled:cursor-not-allowed disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+            className="inline-flex size-11 items-center justify-center rounded-full border border-warm-border text-lg font-bold text-ink transition-colors hover:bg-washi disabled:cursor-not-allowed disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
           >
             +
           </button>

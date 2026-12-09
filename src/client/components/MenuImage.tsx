@@ -39,13 +39,15 @@ export function MenuImage({
           loading="lazy"
           decoding="async"
           onError={() => setFailed(true)}
-          className={`size-[88px] object-cover ${isAvailable ? "" : "grayscale"}`}
+          className={`size-[88px] object-cover ${isAvailable ? "" : "grayscale opacity-60"}`}
         />
       ) : (
         <div
           role="img"
           aria-label={`Gambar ${name} belum tersedia`}
-          className="flex size-full items-center justify-center text-xl font-bold tracking-wide"
+          className={`flex size-full items-center justify-center text-xl font-bold tracking-wide ${
+            isAvailable ? "" : "opacity-[0.85]"
+          }`}
         >
           {getInitials(name)}
         </div>

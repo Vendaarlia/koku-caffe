@@ -193,3 +193,24 @@ describe("Dashboard dapur", () => {
     expect(document.title).toBe("(3) Koku Kitchen");
   });
 });
+
+describe("State dashboard dapur", () => {
+  it("menampilkan empty state saat belum ada pesanan dibayar", async () => {
+    stubKitchen({ orders: () => Response.json({ orders: [], serverTime: time }) });
+    mount();
+    expect(await screen.findByText("Belum ada pesanan. Pesanan yang sudah dibayar akan muncul di sini.")).toBeTruthy();
+    expect(document.title).toBe("(0) Koku Kitchen");
+  });
+
+  it("menampilkan error antrean dan memulihkan lewat Coba Lagi", async () => {
+    let failed = true;
+    stubKitchen({ orders: () => failed
+      ? Response.json({ error: { code: "INTERNAL_ERROR", message: "Gagal." } }, { status: 500 })
+      : Response.json({ orders: [ticket], serverTime: time }) });
+    mount();
+    expect(await screen.findByText("Antrean gagal dimuat.")).toBeTruthy();
+    failed = false;
+    fireEvent.click(screen.getByRole("button", { name: "Coba Lagi" }));
+    expect(await screen.findByRole("heading", { name: "MEJA 04" })).toBeTruthy();
+  });
+});
