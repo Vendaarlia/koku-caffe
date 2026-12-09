@@ -1,9 +1,8 @@
 /**
  * Perhitungan harga bersama klien & server (PRD 4.1).
  *
- * Server tetap menjadi sumber kebenaran: fungsi-fungsi ini hanya dipakai
- * untuk tampilan di klien dan untuk validasi awal di server pada milestone
- * berikutnya. Semua nilai adalah integer Rupiah.
+ * Klien menghitung untuk tampilan; server menghitung ulang dari data menu
+ * di database. Semua nilai adalah integer Rupiah.
  */
 import { PB1_PERCENT } from "./constants";
 

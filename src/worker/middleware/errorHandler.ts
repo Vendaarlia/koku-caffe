@@ -17,7 +17,8 @@ export type ApiErrorCode =
   | "INVALID_TRANSITION"
   | "TOO_MANY_PENDING_ORDERS"
   | "TOO_MANY_ATTEMPTS"
-  | "CONFIG_INSECURE";
+  | "CONFIG_INSECURE"
+  | "INTERNAL_ERROR";
 
 type ErrorStatus = 400 | 401 | 404 | 409 | 422 | 429 | 500;
 
@@ -30,6 +31,7 @@ export function apiError(
   code: ApiErrorCode,
   message: string,
   details?: Record<string, unknown>,
+  serverTime?: string,
 ) {
   return c.json(
     {
@@ -38,6 +40,7 @@ export function apiError(
         message,
         ...(details ? { details } : {}),
       },
+      ...(serverTime ? { serverTime } : {}),
     },
     status,
   );
