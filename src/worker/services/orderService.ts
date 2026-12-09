@@ -112,7 +112,7 @@ export async function createOrder(env: Env, input: CreateOrderInput) {
   const method = input.paymentMethod;
 
   try {
-    const provider = getPaymentProvider(env.PAYMENT_PROVIDER);
+    const provider = getPaymentProvider(env);
     const { refId, payload } = await provider.createPayment({ id, grandTotal: totals.grandTotal, method, expiresAt });
 
     // Satu pernyataan per baris agar tetap di bawah batas 100 parameter D1.

@@ -5,6 +5,7 @@ import { health } from "./routes/health";
 import { kitchenRoute } from "./routes/kitchenAuth";
 import { menuRoute } from "./routes/menu";
 import { demoOrdersRoute, ordersRoute } from "./routes/orders";
+import { webhooksRoute } from "./routes/webhooks";
 import { runMaintenanceCron } from "./services/maintenance";
 
 function createApp(demoMode: boolean) {
@@ -20,6 +21,7 @@ function createApp(demoMode: boolean) {
   app.route("/menu", menuRoute);
   app.route("/orders", ordersRoute);
   if (demoMode) app.route("/orders", demoOrdersRoute);
+  app.route("/webhooks", webhooksRoute);
   app.route("/kitchen", kitchenRoute(demoMode));
 
   app.notFound((c) => apiError(c, 404, "NOT_FOUND", "Route tidak ditemukan."));

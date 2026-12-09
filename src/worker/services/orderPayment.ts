@@ -6,10 +6,16 @@ import { expirePendingOrder } from "./expiry";
 import { orderNotFound } from "./orderDetail";
 import { OrderRequestError } from "./orderService";
 
+export type PaymentEventMeta = {
+  externalStatus?: string | null;
+  rawPayload?: Record<string, unknown> | null;
+};
+
 export async function markOrderPaid(
   d1: D1Database,
   orderId: string,
   source: (typeof paymentEvents.$inferInsert)["source"],
+  meta: PaymentEventMeta = {},
 ) {
   const db = drizzle(d1);
   const now = new Date();
@@ -25,7 +31,7 @@ export async function markOrderPaid(
       id: sql`${`evt_${nanoid(16)}`}`.as("event_id"),
       orderId: orders.id,
       source: sql`${source}`.as("source"),
-      externalStatus: sql`NULL`.as("external_status"),
+      externalStatus: sql`${meta.externalStatus ?? null}`.as("external_status"),
       result: sql`CASE
         WHEN changes() = 1 THEN 'APPLIED'
         WHEN ${orders.id} IS NULL THEN 'ORDER_NOT_FOUND'
@@ -33,7 +39,7 @@ export async function markOrderPaid(
         WHEN ${orders.paymentStatus} = 'EXPIRED' THEN 'IGNORED_EXPIRED'
         ELSE 'ORDER_NOT_PENDING'
       END`.as("result"),
-      rawPayload: sql`NULL`.as("raw_payload"),
+      rawPayload: sql`${sql.param(meta.rawPayload ?? null, paymentEvents.rawPayload)}`.as("raw_payload"),
       createdAt: sql`${sql.param(now, paymentEvents.createdAt)}`.as("created_at"),
     }).from(sql`(SELECT 1)`).leftJoin(orders, eq(orders.id, orderId))),
     db.select().from(orders).where(eq(orders.id, orderId)).limit(1),
@@ -45,4 +51,41 @@ export async function markOrderPaid(
     throw new OrderRequestError(409, "ORDER_EXPIRED", "Waktu pembayaran sudah habis.");
   }
   throw new OrderRequestError(409, "ORDER_NOT_PENDING", "Pesanan sudah tidak menunggu pembayaran.");
+}
+
+/**
+ * Transisi PENDING → EXPIRED/FAILED untuk notifikasi gateway.
+ * Hanya satu transisi yang diterapkan; semua percobaan tetap dicatat.
+ */
+export async function markOrderUnpaid(
+  d1: D1Database,
+  orderId: string,
+  target: "EXPIRED" | "FAILED",
+  meta: PaymentEventMeta = {},
+) {
+  const db = drizzle(d1);
+  const now = new Date();
+  const [applied, , [order]] = await db.batch([
+    db.update(orders)
+      .set({ paymentStatus: target, updatedAt: now })
+      .where(and(eq(orders.id, orderId), eq(orders.paymentStatus, "PENDING")))
+      .returning({ id: orders.id }),
+    db.insert(paymentEvents).select(db.select({
+      id: sql`${`evt_${nanoid(16)}`}`.as("event_id"),
+      orderId: orders.id,
+      source: sql`'WEBHOOK'`.as("source"),
+      externalStatus: sql`${meta.externalStatus ?? null}`.as("external_status"),
+      result: sql`CASE
+        WHEN changes() = 1 THEN 'APPLIED'
+        WHEN ${orders.id} IS NULL THEN 'ORDER_NOT_FOUND'
+        WHEN ${orders.paymentStatus} = ${target} THEN 'DUPLICATE'
+        ELSE 'ORDER_NOT_PENDING'
+      END`.as("result"),
+      rawPayload: sql`${sql.param(meta.rawPayload ?? null, paymentEvents.rawPayload)}`.as("raw_payload"),
+      createdAt: sql`${sql.param(now, paymentEvents.createdAt)}`.as("created_at"),
+    }).from(sql`(SELECT 1)`).leftJoin(orders, eq(orders.id, orderId))),
+    db.select().from(orders).where(eq(orders.id, orderId)).limit(1),
+  ]);
+
+  return { order: order ?? null, applied: applied.length > 0 };
 }

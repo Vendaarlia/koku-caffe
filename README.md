@@ -4,7 +4,7 @@ Web app pemesanan meja mandiri untuk kafe Jepang kasual. Fondasi proyek mengikut
 
 ## Status
 
-**M6 — kualitas: state layar, aksesibilitas, performa, cron, dan dokumentasi demo.** Yang sudah ada:
+**M7 — Midtrans Core API sandbox dan webhook pembayaran.** Yang sudah ada:
 
 - React + Vite + TypeScript dengan Cloudflare Vite plugin
 - Hono sebagai API di Worker yang sama
@@ -33,6 +33,8 @@ Web app pemesanan meja mandiri untuk kafe Jepang kasual. Fondasi proyek mengikut
 - `POST /api/orders` memvalidasi pesanan, menghitung harga dari database, dan menyimpan pesanan `PENDING` beserta item dan data pembayaran simulasi.
 - `GET /api/orders/:id` mengembalikan detail, status pelanggan, dan struk dari data yang disimpan saat memesan. Pesanan yang masih menunggu pembayaran diperiksa kedaluwarsanya saat dibaca.
 - `POST /api/orders/:id/simulate-pay` tersedia hanya saat `DEMO_MODE="true"`. Simulasi mengubah pesanan menjadi `PAID` sekali saja, dan tiap percobaan tercatat di `payment_events`.
+- Provider Midtrans Core API sandbox/production untuk `QRIS`, `GoPay`, dan `ShopeePay`. QR atau deeplink diambil dari `actions[]` sesuai dokumentasi Midtrans terbaru.
+- `POST /api/webhooks/payment` memverifikasi signature SHA-512, mencocokkan `order_id` dan `gross_amount`, menerapkan perubahan status secara idempoten, dan mencatat semua notifikasi ke `payment_events`.
 - Halaman pembayaran menampilkan QR simulasi, metode terkunci, dan hitung mundur berdasar jam server. Banner di menu memulihkan pesanan aktif setelah tab ditutup.
 - Pelacak pesanan menampilkan tahap dapur dan struk digital, dengan polling yang dijeda saat tab tersembunyi. Keranjang yang belum diubah dikosongkan setelah pembayaran terdeteksi, bukan saat menekan Bayar.
 - API staf dapur: login PIN, login demo, cek sesi, dan logout. Cookie staf ditandatangani dan berlaku 12 jam. Setelah lima PIN salah dalam 60 detik, percobaan berikutnya dari IP yang sama ditolak sementara.
@@ -148,7 +150,7 @@ npm test          # sekali jalan
 npm run test:watch
 ```
 
-Hasil yang diharapkan: **114 tes lulus**, termasuk pengujian state loading/error/empty, Escape pada drawer, banner pesanan terbaru, stok habis saat checkout, pemulihan otomatis setelah koneksi putus, serta sweep kedaluwarsa dan retensi 7 hari. Tes API memakai D1 lokal sementara, tanpa menyentuh database pengembangan atau memerlukan akun Cloudflare.
+Hasil yang diharapkan: **133 tes lulus**, termasuk pengujian state loading/error/empty, Escape pada drawer, banner pesanan terbaru, stok habis saat checkout, pemulihan otomatis setelah koneksi putus, sweep kedaluwarsa dan retensi 7 hari, serta signature dan idempotensi webhook Midtrans. Tes API memakai D1 lokal sementara, tanpa menyentuh database pengembangan atau memerlukan akun Cloudflare.
 
 Pemeriksaan kualitas manual (tidak dijalankan oleh `npm test`):
 
@@ -162,6 +164,63 @@ Hasil terukur pada build produksi: **Performance 90–100** dan **Accessibility 
 ## Variabel rahasia lokal
 
 Salin `.dev.vars.example` menjadi `.dev.vars`, lalu isi `SESSION_SECRET` dengan string acak minimal 32 karakter. File `.dev.vars` tidak masuk git.
+
+## Midtrans Sandbox (fase 2)
+
+Alur mock tetap menjadi default. Untuk mencoba Midtrans Core API sandbox:
+
+1. Buat akun sandbox di [dashboard sandbox Midtrans](https://dashboard.sandbox.midtrans.com/) (akun sandbox dibuat otomatis saat mendaftar; aktivasi lewat email).
+2. Di dashboard sandbox, buka **Settings → Access Keys** dan salin **Server Key**. Jangan menempelkan key di chat, issue, atau file yang masuk git.
+3. Untuk lokal, tambahkan ke `.dev.vars` (file ini sudah di-`.gitignore`):
+
+   ```dotenv
+   MIDTRANS_SERVER_KEY="Server-Key-Sandbox-Anda"
+   PAYMENT_PROVIDER="midtrans"
+   MIDTRANS_IS_PRODUCTION="false"
+   ```
+
+   Nilai `PAYMENT_PROVIDER` di `.dev.vars` menimpa `vars` di `wrangler.jsonc` saat `npm run dev`.
+
+4. Jalankan ulang `npm run dev`, lalu cek konfigurasi:
+
+   ```bash
+   curl http://localhost:5173/api/config
+   ```
+
+   Hasil yang diharapkan memuat `"paymentProvider":"midtrans"`.
+
+5. Buat pesanan dari menu demo. Respons `POST /api/orders` dan `GET /api/orders/:id` akan berisi `payment.qrUrl` (QRIS/GoPay) dan/atau `payment.deeplinkUrl` (GoPay/ShopeePay). Halaman pembayaran menampilkan QR tersebut atau tombol **Buka aplikasi**.
+
+6. Selesaikan pembayaran lewat **Midtrans Payment Simulator** di dashboard sandbox. Agar webhook bisa masuk, Worker harus dapat diakses dari internet. Deploy Worker atau buat tunnel (misalnya `cloudflared tunnel --url http://localhost:5173`), lalu isi **Settings → Configuration → Payment Notification URL** dengan:
+
+   ```text
+   https://<domain-anda>/api/webhooks/payment
+   ```
+
+7. Setelah pembayaran, cek status dan audit:
+
+   ```bash
+   curl "http://localhost:5173/api/orders/<order-id>"
+   npx wrangler d1 execute koku-caffe-db --local --command "SELECT source, external_status, result FROM payment_events ORDER BY created_at DESC LIMIT 5;"
+   ```
+
+   Hasil yang diharapkan: `paymentStatus` menjadi `PAID`, dan event `WEBHOOK` memiliki `external_status` `settlement` serta `result` `APPLIED`. Notifikasi duplikat menghasilkan `DUPLICATE` tanpa mengubah `paidAt`.
+
+> Catatan PRD: implementasi ini mengikuti PRD 7.4 dan memakai `MIDTRANS_SERVER_KEY` untuk signature. Sejak 28 Oktober 2026 Midtrans memperkenalkan **Signature Secret Key** terpisah untuk notifikasi. Jika akun sandbox baru Anda menolak signature, PRD 7.4 perlu diputuskan ulang (misalnya menambah `MIDTRANS_SIGNATURE_SECRET_KEY`); jangan mengganti nama key di kode tanpa keputusan itu.
+
+### Deploy dengan Midtrans
+
+1. Simpan Server Key sebagai secret (Wrangler akan meminta nilainya secara interaktif):
+
+   ```bash
+   npx wrangler secret put MIDTRANS_SERVER_KEY
+   ```
+
+2. Ubah `PAYMENT_PROVIDER` di `wrangler.jsonc` menjadi `"midtrans"`. Untuk sandbox, biarkan `MIDTRANS_IS_PRODUCTION` bernilai `"false"`.
+3. Deploy dengan `npm run deploy`.
+4. Atur **Payment Notification URL** ke `https://<domain-worker>/api/webhooks/payment`.
+
+> Jangan menaruh Server Key di `wrangler.jsonc`, README, atau commit. Untuk produksi, gunakan Server Key produksi dan ubah `MIDTRANS_IS_PRODUCTION` menjadi `"true"`.
 
 ## Build
 
@@ -181,6 +240,7 @@ npm run preview
 5. Simpan secret produksi:
    - `npx wrangler secret put KITCHEN_PIN`
    - `npx wrangler secret put SESSION_SECRET`
+   - `npx wrangler secret put MIDTRANS_SERVER_KEY` (hanya jika memakai Midtrans)
 6. Deploy: `npm run deploy`
 7. Buka `https://koku-caffe.<subdomain-anda>.workers.dev/api/health`.
 

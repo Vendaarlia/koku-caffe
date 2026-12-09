@@ -1,4 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { URL } from "node:url";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -432,6 +433,190 @@ describe("POST /api/orders/:id/simulate-pay (D1 lokal)", () => {
       BEGIN SELECT RAISE(ABORT, 'test audit failure'); END`).run();
     await expectError(await simulatePay(order.id), 500, "INTERNAL_ERROR");
     expect((await readOrder(order.id)).order).toMatchObject({ paymentStatus: "PENDING", kitchenStatus: null, paidAt: null });
+    expect(await drizzle(d1).select().from(paymentEvents)).toEqual([]);
+  });
+});
+
+const MIDTRANS_SERVER_KEY = "SB-Mid-server-test";
+
+function midtransSignature(orderId: string, statusCode: string, grossAmount: string) {
+  return createHash("sha512")
+    .update(`${orderId}${statusCode}${grossAmount}${MIDTRANS_SERVER_KEY}`)
+    .digest("hex");
+}
+
+function notification(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const orderId = String(overrides.order_id ?? "ord_placeholder");
+  const statusCode = String(overrides.status_code ?? "200");
+  const grossAmount = String(overrides.gross_amount ?? "44000.00");
+  return {
+    transaction_time: "2026-12-09 10:00:00",
+    transaction_status: "settlement",
+    transaction_id: "trx-1",
+    status_message: "midtrans payment notification",
+    status_code: statusCode,
+    signature_key: midtransSignature(orderId, statusCode, grossAmount),
+    payment_type: "qris",
+    order_id: orderId,
+    merchant_id: "M099098",
+    gross_amount: grossAmount,
+    fraud_status: "accept",
+    currency: "IDR",
+    ...overrides,
+  };
+}
+
+function postWebhook(
+  body: Record<string, unknown> | string,
+  env: { DB: D1Database; MIDTRANS_SERVER_KEY?: string } = { DB: d1, MIDTRANS_SERVER_KEY },
+) {
+  return appFor().request("/api/webhooks/payment", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  }, env);
+}
+
+describe("POST /api/webhooks/payment (D1 lokal)", () => {
+  it("menerima settlement valid, menandai PAID, dan menyimpan payload notifikasi", async () => {
+    const { order } = await createTestOrder();
+    const body = notification({ order_id: order.id, transaction_status: "settlement" });
+    const response = await postWebhook(body);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ ok: true });
+    expect((await readOrder(order.id)).order).toMatchObject({
+      paymentStatus: "PAID", kitchenStatus: "WAITING", displayStatus: "RECEIVED", paidAt: expect.any(String),
+    });
+    expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([{
+      orderId: order.id,
+      source: "WEBHOOK",
+      externalStatus: "settlement",
+      result: "APPLIED",
+      rawPayload: body,
+    }]);
+  });
+
+  it("idempoten: settlement ganda hanya menghasilkan satu APPLIED dan satu DUPLICATE", async () => {
+    const { order } = await createTestOrder();
+    const body = notification({ order_id: order.id });
+    expect((await postWebhook(body)).status).toBe(200);
+    const paid = (await readOrder(order.id)).order;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(Date.parse(paid.paidAt!) + 1000));
+    expect((await postWebhook(body)).status).toBe(200);
+    expect(await drizzle(d1).select().from(paymentEvents).orderBy(paymentEvents.result)).toMatchObject([
+      { orderId: order.id, result: "APPLIED", externalStatus: "settlement" },
+      { orderId: order.id, result: "DUPLICATE", externalStatus: "settlement" },
+    ]);
+    expect((await readOrder(order.id)).order).toMatchObject({ paymentStatus: "PAID", paidAt: paid.paidAt });
+  });
+
+  it("menolak signature salah dengan 401 dan tidak mengubah status", async () => {
+    const { order } = await createTestOrder();
+    const body = notification({ order_id: order.id, signature_key: "0".repeat(128) });
+    await expectError(await postWebhook(body), 401, "INVALID_SIGNATURE");
+    expect((await readOrder(order.id)).order.paymentStatus).toBe("PENDING");
+    expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([{
+      orderId: order.id, source: "WEBHOOK", externalStatus: "settlement", result: "REJECTED_SIGNATURE",
+    }]);
+  });
+
+  it("menolak notifikasi saat server key belum diatur", async () => {
+    const { order } = await createTestOrder();
+    const body = notification({ order_id: order.id });
+    await expectError(await postWebhook(body, { DB: d1 }), 401, "INVALID_SIGNATURE");
+    expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([
+      { orderId: order.id, result: "REJECTED_SIGNATURE" },
+    ]);
+  });
+
+  it("menolak gross_amount yang tidak cocok tanpa mengubah status", async () => {
+    const { order } = await createTestOrder();
+    const body = notification({ order_id: order.id, gross_amount: "44001.00" });
+    const response = await postWebhook(body);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect((await readOrder(order.id)).order.paymentStatus).toBe("PENDING");
+    expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([{
+      orderId: order.id, externalStatus: "settlement", result: "AMOUNT_MISMATCH",
+    }]);
+  });
+
+  it("memetakan expire menjadi EXPIRED dan mengulanginya sebagai DUPLICATE", async () => {
+    const { order } = await createTestOrder();
+    const body = notification({ order_id: order.id, transaction_status: "expire", status_code: "202" });
+    expect((await postWebhook(body)).status).toBe(200);
+    expect((await readOrder(order.id)).order).toMatchObject({ paymentStatus: "EXPIRED", displayStatus: "EXPIRED" });
+    expect((await postWebhook(body)).status).toBe(200);
+    expect(await drizzle(d1).select().from(paymentEvents).orderBy(paymentEvents.result)).toMatchObject([
+      { orderId: order.id, externalStatus: "expire", result: "APPLIED" },
+      { orderId: order.id, externalStatus: "expire", result: "DUPLICATE" },
+    ]);
+  });
+
+  it.each(["deny", "cancel", "failure"])("memetakan %s menjadi FAILED", async (transactionStatus) => {
+    const { order } = await createTestOrder();
+    const body = notification({ order_id: order.id, transaction_status: transactionStatus, status_code: "202" });
+    expect((await postWebhook(body)).status).toBe(200);
+    expect((await readOrder(order.id)).order).toMatchObject({ paymentStatus: "FAILED", displayStatus: "FAILED" });
+    expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([{
+      orderId: order.id, externalStatus: transactionStatus, result: "APPLIED",
+    }]);
+  });
+
+  it("mengabaikan pending tetapi tetap mencatat event", async () => {
+    const { order } = await createTestOrder();
+    const body = notification({ order_id: order.id, transaction_status: "pending", status_code: "201" });
+    expect((await postWebhook(body)).status).toBe(200);
+    expect((await readOrder(order.id)).order.paymentStatus).toBe("PENDING");
+    expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([{
+      orderId: order.id, externalStatus: "pending", result: "IGNORED_STATUS",
+    }]);
+  });
+
+  it("memetakan capture dengan fraud accept menjadi PAID dan capture challenge diabaikan", async () => {
+    const accepted = await createTestOrder();
+    const acceptedBody = notification({
+      order_id: accepted.order.id, transaction_status: "capture", fraud_status: "accept",
+    });
+    expect((await postWebhook(acceptedBody)).status).toBe(200);
+    expect((await readOrder(accepted.order.id)).order.paymentStatus).toBe("PAID");
+
+    const challenged = await createTestOrder();
+    const challengedBody = notification({
+      order_id: challenged.order.id, transaction_status: "capture", fraud_status: "challenge",
+    });
+    expect((await postWebhook(challengedBody)).status).toBe(200);
+    expect((await readOrder(challenged.order.id)).order.paymentStatus).toBe("PENDING");
+    expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([
+      { orderId: accepted.order.id, result: "APPLIED" },
+      { orderId: challenged.order.id, result: "IGNORED_STATUS" },
+    ]);
+  });
+
+  it("mencatat IGNORED_EXPIRED untuk settlement setelah waktu pembayaran habis", async () => {
+    const { order } = await createTestOrder();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(order.expiresAt));
+    const body = notification({ order_id: order.id });
+    expect((await postWebhook(body)).status).toBe(200);
+    expect((await readOrder(order.id)).order.paymentStatus).toBe("EXPIRED");
+    expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([{
+      orderId: order.id, externalStatus: "settlement", result: "IGNORED_EXPIRED",
+    }]);
+  });
+
+  it("mencatat ORDER_NOT_FOUND untuk order yang tidak dikenal", async () => {
+    const body = notification({ order_id: "ord_tidak_ada" });
+    expect((await postWebhook(body)).status).toBe(200);
+    expect(await drizzle(d1).select().from(paymentEvents)).toMatchObject([{
+      orderId: null, source: "WEBHOOK", externalStatus: "settlement", result: "ORDER_NOT_FOUND",
+    }]);
+  });
+
+  it("menolak body JSON rusak dengan format error standar", async () => {
+    await expectError(await postWebhook("{"), 400, "VALIDATION_ERROR");
     expect(await drizzle(d1).select().from(paymentEvents)).toEqual([]);
   });
 });

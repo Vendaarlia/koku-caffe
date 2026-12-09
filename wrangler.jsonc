@@ -25,7 +25,9 @@
   ],
   "vars": {
     "DEMO_MODE": "true",
-    "PAYMENT_PROVIDER": "mock"
+    // Ganti menjadi "midtrans" setelah MIDTRANS_SERVER_KEY diatur via wrangler secret.
+    "PAYMENT_PROVIDER": "mock",
+    "MIDTRANS_IS_PRODUCTION": "false"
   },
   "triggers": {
     // Sweep PENDING kedaluwarsa tiap 5 menit dan retensi harian 00:00 WIB.

@@ -71,14 +71,29 @@ export function PaymentScreen({ detail, refresh }: { detail: OrderDetail; refres
         <Countdown expiresAt={order.expiresAt} serverTime={serverTime} />
       </section>
 
-      <section className={`${orderCardClass} text-center`} aria-label={`Kode QR ${method}`}>
+      <section className={`${orderCardClass} text-center`} aria-label={`Pembayaran ${method}`}>
         <h2 className="text-base font-bold">{method}</h2>
-        {payment?.provider === "MOCK" && payment.qrString ? (
-          <>
-            <QRCodeSVG value={payment.qrString} size={192} marginSize={4} title={`Kode QR simulasi ${method}`} role="img" className="mx-auto mt-2 max-w-full" />
-            <p className="mt-2 text-xs text-muted">{order.paymentMethod === "QRIS" ? "QR simulasi · tidak untuk pembayaran sungguhan" : "Simulasi e-wallet"}</p>
-          </>
-        ) : <p role="status" className="mt-2 text-sm text-muted">Kode pembayaran tidak tersedia.</p>}
+        {payment?.qrString ? (
+          <QRCodeSVG value={payment.qrString} size={192} marginSize={4} title={`Kode QR ${payment.provider === "MOCK" ? "simulasi " : ""}${method}`} role="img" className="mx-auto mt-2 max-w-full" />
+        ) : payment?.qrUrl ? (
+          <img src={payment.qrUrl} alt={`Kode QR ${method}`} width={192} height={192} className="mx-auto mt-2 max-w-full rounded-xl bg-white p-2" />
+        ) : null}
+        {payment?.deeplinkUrl ? (
+          <a href={payment.deeplinkUrl} className={`${orderButtonClass} mt-3 w-full no-underline`} rel="noreferrer">
+            Buka aplikasi {method}
+          </a>
+        ) : null}
+        {payment && (payment.qrString || payment.qrUrl || payment.deeplinkUrl) ? (
+          <p className="mt-2 text-xs text-muted">
+            {payment.provider === "MOCK"
+              ? order.paymentMethod === "QRIS"
+                ? "QR simulasi · tidak untuk pembayaran sungguhan"
+                : "Simulasi e-wallet"
+              : "Pindai atau buka aplikasi untuk menyelesaikan pembayaran."}
+          </p>
+        ) : (
+          <p role="status" className="mt-2 text-sm text-muted">Kode pembayaran tidak tersedia.</p>
+        )}
       </section>
 
       {config.isPending ? (
