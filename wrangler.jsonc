@@ -19,7 +19,7 @@
       "binding": "DB",
       "database_name": "koku-caffe-db",
       // TODO (saat deploy): ganti dengan database_id dari `wrangler d1 create koku-caffe-db`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "79537343-b4ee-4f8b-8945-ddbfc84aa5ea",
       "migrations_dir": "migrations"
     }
   ],
